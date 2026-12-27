@@ -136,6 +136,12 @@ class WebkitTest(unittest.TestCase):
     parsed_value = webkit.SerializedScriptValueDecoder.FromBytes(value_bytes)
     self.assertEqual(parsed_value, expected_value)
 
+  def test_parse_negative_bigint(self) -> None:
+    """Tests parsing a negative bigint."""
+    value_bytes = bytes.fromhex("0F0000002F01010000000100000000000000")
+    parsed_value = webkit.SerializedScriptValueDecoder.FromBytes(value_bytes)
+    self.assertEqual(parsed_value, -1)
+
   def test_parse_date(self) -> None:
     """Tests parsing a date from an IndexedDB record."""
     value_bytes = bytes.fromhex(

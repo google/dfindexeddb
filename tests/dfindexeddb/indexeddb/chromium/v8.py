@@ -118,6 +118,13 @@ class V8Test(unittest.TestCase):
       parsed_value = v8.ValueDeserializer.FromBytes(buffer, None)
       self.assertEqual(parsed_value, expected_value)
 
+    with self.subTest("positive with the top bit set"):
+      # console.log(v8.serialize(18446744073709551615n).toString('hex'))
+      buffer = bytes.fromhex("ff0d5a10ffffffffffffffff")
+      expected_value = 18446744073709551615
+      parsed_value = v8.ValueDeserializer.FromBytes(buffer, None)
+      self.assertEqual(parsed_value, expected_value)
+
     with self.subTest("negative"):
       # console.log(v8.serialize(BigInt(-1)).toString('hex'))
       buffer = bytes.fromhex("ff0d5a110100000000000000")

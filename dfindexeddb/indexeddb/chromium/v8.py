@@ -288,7 +288,7 @@ class ValueDeserializer:
     bit_field = self.decoder.DecodeUint32Varint()[1]
     byte_count = bit_field >> 1
     signed = bool(bit_field & 0x1)
-    _, bigint = self.decoder.DecodeInt(byte_count=byte_count)
+    _, bigint = self.decoder.DecodeInt(byte_count=byte_count, signed=False)
     return -bigint if signed else bigint
 
   def ReadUTF8String(self) -> str:

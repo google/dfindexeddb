@@ -421,9 +421,8 @@ class JSStructuredCloneDecoder(utils.FromDecoderMixin):
     for _ in range(length):
       _, element = self.decoder.ReadBytes(8)
       contents.extend(element)
-    return int.from_bytes(
-        contents, byteorder="little", signed=bool(is_negative)
-    )
+    value = int.from_bytes(contents, byteorder="little")
+    return -value if is_negative else value
 
   def _DecodeTypedArray(
       self, array_type: int, number_elements: int, is_version1: bool = False
@@ -678,7 +677,7 @@ class JSStructuredCloneDecoder(utils.FromDecoderMixin):
     elif tag == definitions.StructuredDataType.UNDEFINED:
       value = types.Undefined()
     elif tag == definitions.StructuredDataType.INT32:
-      value = data
+      value = data - 0x100000000 if data & 0x80000000 else data
     elif tag == definitions.StructuredDataType.BOOLEAN:
       value = bool(data)
     elif tag == definitions.StructuredDataType.BOOLEAN_OBJECT:

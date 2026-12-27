@@ -14,6 +14,7 @@
 # limitations under the License.
 """Unit tests for Gecko encoded JavaScript values."""
 import datetime
+import io
 import unittest
 
 from dfindexeddb.indexeddb import types
@@ -151,6 +152,26 @@ class GeckoTest(unittest.TestCase):
     expected_value = {"id": 21, "value": 12300000000000001048576}
     parsed_value = gecko.JSStructuredCloneDecoder.FromBytes(value_bytes)
     self.assertEqual(parsed_value, expected_value)
+
+  def test_parse_negative_integers(self) -> None:
+    """Tests parsing negative int32 and bigint values."""
+    header = "030000000000f1ff"
+
+    with self.subTest("int32"):
+      value_bytes = bytes.fromhex(header + "ffffffff0300ffff")
+      parsed_value = gecko.JSStructuredCloneDecoder.FromStream(
+          io.BytesIO(value_bytes)
+      )
+      self.assertEqual(parsed_value, -1)
+
+    with self.subTest("bigint"):
+      value_bytes = bytes.fromhex(
+          header + "010000801d00ffff" + "0100000000000000"
+      )
+      parsed_value = gecko.JSStructuredCloneDecoder.FromStream(
+          io.BytesIO(value_bytes)
+      )
+      self.assertEqual(parsed_value, -1)
 
   def test_parse_date(self) -> None:
     """Tests parsing a date from an IndexedDB record."""
