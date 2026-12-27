@@ -453,8 +453,8 @@ class SerializedScriptValueDecoder:
     for _ in range(number_of_elements):
       _, element = self.decoder.ReadBytes(8)
       contents.extend(element)
-    value = int.from_bytes(contents, byteorder="little", signed=bool(sign))
-    return value
+    value = int.from_bytes(contents, byteorder="little")
+    return -value if sign else value
 
   def DecodeArrayBuffer(self) -> bytes:
     """Decodes an ArrayBuffer value."""
