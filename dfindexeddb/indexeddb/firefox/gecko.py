@@ -193,6 +193,9 @@ class KeyDecoder(utils.StreamDecoder):
       ):
         _ = self.ReadBytes(1)
         type_offset = 0
+        if self.NumRemainingBytes():
+          _, key_bytes = self.PeekBytes(1)
+          key_type = key_bytes[0]
       value = []
       while self.NumRemainingBytes() and (key_type - type_offset) != (
           definitions.IndexedDBKeyType.TERMINATOR
@@ -211,44 +214,34 @@ class KeyDecoder(utils.StreamDecoder):
         _ = self.ReadBytes(1)  # consume terminator byte
 
     elif key_type - type_offset == definitions.IndexedDBKeyType.STRING:
-      _, value = self._DecodeAsStringy()
-      value = value.decode("utf-8")  # TODO: test other text encoding types
+      _, value = self._DecodeAsStringy(element_size=2)
+      value = value.decode("utf-16-be", errors="surrogatepass")
     elif key_type - type_offset == definitions.IndexedDBKeyType.DATE:
       _, value = self._DecodeDate()
     elif key_type - type_offset == definitions.IndexedDBKeyType.FLOAT:
       _, value = self._DecodeFloat()
     elif key_type - type_offset == definitions.IndexedDBKeyType.BINARY:
-      _, value = self._DecodeAsStringy()
+      _, value = self._DecodeAsStringy(element_size=1)
+      value = bytes(value)
     else:
       raise errors.ParserError(
           f"Unknown key type parsed: {key_type - type_offset}"
       )
     return value
 
-  def _ReadUntilNull(self) -> bytearray:
-    """Read bytes until a null (terminator) byte is encountered."""
-    result = bytearray()
-    num_remaining_bytes = self.NumRemainingBytes()
-    while num_remaining_bytes:
-      _, c = self.ReadBytes(1)
-      if c == b"\x00":
-        break
-      result += c
-      num_remaining_bytes -= 1
-    return result
-
   def _DecodeAsStringy(self, element_size: int = 1) -> Tuple[int, bytearray]:
-    """Decodes a string buffer.
+    """Decodes a string or binary buffer.
 
     Args:
-      element_size: parse string as a multi-byte string.
+      element_size: size in bytes of each decoded element (1 for binary, 2 for
+          UTF-16 string code units).
 
     Returns:
-      A tuple of the offset and the decoded string.
+      A tuple of the offset and the decoded bytes (big-endian UTF-16 code units
+      when element_size == 2).
 
     Raises:
-      ParserError: if an invalid type is read or an unsupported
-          encoded byte is encountered
+      ParserError: if an invalid type is read.
     """
     offset, type_int = self.DecodeUint8()
     if type_int % definitions.IndexedDBKeyType.ARRAY.value not in (
@@ -259,18 +252,37 @@ class KeyDecoder(utils.StreamDecoder):
           "Invalid type", hex(type_int), hex(type_int % 0x50)
       )
 
-    i = 0
-    result = self._ReadUntilNull()
-    while i < len(result):
-      if not result[i] & 0x80:
-        result[i] -= definitions.ONE_BYTE_ADJUST
-      elif element_size == 2 or not result[i] & 0x40:
-        c = struct.unpack_from(">H", result, i)[0]
-        d = c - 0x8000 - definitions.TWO_BYTE_ADJUST
-        struct.pack_into(">H", result, i, d)
+    result = bytearray()
+    while self.NumRemainingBytes():
+      _, first_byte = self.DecodeUint8()
+      if first_byte == definitions.IndexedDBKeyType.TERMINATOR:
+        break
+
+      if not first_byte & 0x80:
+        decoded = first_byte - definitions.ONE_BYTE_ADJUST
+      elif element_size == 1 or not first_byte & 0x40:
+        c = first_byte << 8
+        if self.NumRemainingBytes():
+          _, second_byte = self.DecodeUint8()
+          c |= second_byte
+        decoded = (c - definitions.TWO_BYTE_ADJUST - 0x8000) & (
+            0xFFFF if element_size == 2 else 0xFF
+        )
       else:
-        raise errors.ParserError("Unsupported byte")  # TODO: add support.
-      i += 1
+        c = first_byte << (16 - definitions.THREE_BYTE_SHIFT)
+        if self.NumRemainingBytes():
+          _, second_byte = self.DecodeUint8()
+          c |= second_byte << (8 - definitions.THREE_BYTE_SHIFT)
+        if self.NumRemainingBytes():
+          _, third_byte = self.DecodeUint8()
+          c |= third_byte >> definitions.THREE_BYTE_SHIFT
+        decoded = c & 0xFFFF
+
+      if element_size == 2:
+        result.extend(struct.pack(">H", decoded))
+      else:
+        result.append(decoded)
+
     return offset + 1, result
 
   def _DecodeFloat(self) -> Tuple[int, float]:

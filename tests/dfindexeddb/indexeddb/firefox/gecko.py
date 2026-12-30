@@ -15,6 +15,7 @@
 """Unit tests for Gecko encoded JavaScript values."""
 import datetime
 import unittest
+from typing import Any
 
 from dfindexeddb.indexeddb import types
 from dfindexeddb.indexeddb.firefox import definitions, gecko
@@ -409,6 +410,89 @@ class GeckoTest(unittest.TestCase):
     key_bytes = bytes.fromhex("60BFF000000000000010C00000000000000010C008")
     parsed_key = gecko.IDBKey.FromBytes(key_bytes)
     self.assertEqual(parsed_key, expected_key)
+
+  def test_parse_string_key_two_byte(self) -> None:
+    """Tests 2-byte UTF-16 string IDB keys, including 0x00 second byte."""
+    cases = [
+        ("3083bb83bc83cf83c8", "ключ"),
+        ("30810062", "\u017fa"),
+        ("3081", "\u017f"),
+        ("30", ""),
+        ("3000", ""),
+    ]
+    for hex_key, expected in cases:
+      with self.subTest(hex_key=hex_key):
+        parsed_key = gecko.IDBKey.FromBytes(bytes.fromhex(hex_key))
+        self.assertEqual(
+            parsed_key,
+            gecko.IDBKey(
+                offset=0,
+                type=definitions.IndexedDBKeyType.STRING,
+                value=expected,
+            ),
+        )
+
+  def test_parse_string_key_three_byte_and_surrogates(self) -> None:
+    """Tests parsing 3-byte UTF-16 string IDB keys and surrogate code units."""
+    cases = [
+        ("30d01fc0", "\u407f"),
+        ("30d020", "\u4080"),
+        ("30f60f40f780", "\U0001f600"),
+        ("30f600", "\ud800"),
+    ]
+    for hex_key, expected in cases:
+      with self.subTest(hex_key=hex_key):
+        parsed_key = gecko.IDBKey.FromBytes(bytes.fromhex(hex_key))
+        self.assertEqual(
+            parsed_key,
+            gecko.IDBKey(
+                offset=0,
+                type=definitions.IndexedDBKeyType.STRING,
+                value=expected,
+            ),
+        )
+
+  def test_parse_binary_key_high_bytes(self) -> None:
+    """Tests parsing binary IDB keys with bytes >= 0x7F."""
+    cases = [
+        ("4001800080018080", b"\x00\x7f\x80\xff"),
+        ("4080", b"\x7f"),
+        ("40", b""),
+        ("4000", b""),
+    ]
+    for hex_key, expected in cases:
+      with self.subTest(hex_key=hex_key):
+        parsed_key = gecko.IDBKey.FromBytes(bytes.fromhex(hex_key))
+        self.assertEqual(
+            parsed_key,
+            gecko.IDBKey(
+                offset=0,
+                type=definitions.IndexedDBKeyType.BINARY,
+                value=expected,
+            ),
+        )
+
+  def test_parse_nested_array_key(self) -> None:
+    """Tests parsing nested array IDB keys across MAX_ARRAY_COLLAPSE."""
+    cases: list[tuple[str, list[Any]]] = [
+        ("f030677070", [[["foo"]]]),
+        ("f0", [[[]]]),
+        ("f080677070", [[[["foo"]]]]),
+        ("f0f030677070", [[[[[["foo"]]]]]]),
+        ("f0000030677070", [[[]], "foo"]),
+        ("8083bb83bc83cf83c8004080008080", ["ключ", b"\x7f\xff"]),
+    ]
+    for hex_key, expected in cases:
+      with self.subTest(hex_key=hex_key):
+        parsed_key = gecko.IDBKey.FromBytes(bytes.fromhex(hex_key))
+        self.assertEqual(
+            parsed_key,
+            gecko.IDBKey(
+                offset=0,
+                type=definitions.IndexedDBKeyType.ARRAY,
+                value=expected,
+            ),
+        )
 
   def test_parse_blob(self) -> None:
     """Tests parsing a blob from an IndexedDB value."""
