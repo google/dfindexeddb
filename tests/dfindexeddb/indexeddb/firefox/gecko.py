@@ -410,7 +410,7 @@ class GeckoTest(unittest.TestCase):
     key_bytes = bytes.fromhex("60BFF000000000000010C00000000000000010C008")
     parsed_key = gecko.IDBKey.FromBytes(key_bytes)
     self.assertEqual(parsed_key, expected_key)
-    
+
   def test_parse_string_key_two_byte(self) -> None:
     """Tests 2-byte UTF-16 string IDB keys, including 0x00 second byte."""
     cases = [
